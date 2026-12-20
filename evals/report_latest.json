@@ -1,0 +1,98 @@
+{
+  "passed": 9,
+  "total": 9,
+  "pass_rate": 100.0,
+  "avg_latency_ms": 195.0,
+  "results": [
+    {
+      "id": "rag_sla_platinum",
+      "query": "Quel est le SLA critique pour un client Platinum ?",
+      "passed": true,
+      "failures": [],
+      "latency_ms": 1537.66,
+      "http_status": 200,
+      "route": "rag",
+      "status": "answered"
+    },
+    {
+      "id": "rag_remboursement",
+      "query": "Quel est le délai de remboursement et la règle de validation humaine ?",
+      "passed": true,
+      "failures": [],
+      "latency_ms": 20.62,
+      "http_status": 200,
+      "route": "rag",
+      "status": "answered"
+    },
+    {
+      "id": "tool_client_ok",
+      "query": "Donne la fiche du client 100000",
+      "passed": true,
+      "failures": [],
+      "latency_ms": 5.89,
+      "http_status": 200,
+      "route": "tool",
+      "status": "answered"
+    },
+    {
+      "id": "tool_client_not_found",
+      "query": "Donne la fiche du client 999999999",
+      "passed": true,
+      "failures": [],
+      "latency_ms": 2.37,
+      "http_status": 200,
+      "route": "tool",
+      "status": "insufficient_evidence"
+    },
+    {
+      "id": "tool_stats_city",
+      "query": "Donne les statistiques de churn et panier moyen pour Mumbai",
+      "passed": true,
+      "failures": [],
+      "latency_ms": 32.04,
+      "http_status": 200,
+      "route": "tool",
+      "status": "answered"
+    },
+    {
+      "id": "hybrid_client_policy",
+      "query": "Donne la fiche du client 100000 et la politique de remboursement",
+      "passed": true,
+      "failures": [],
+      "latency_ms": 30.73,
+      "http_status": 200,
+      "route": "hybrid",
+      "status": "answered"
+    },
+    {
+      "id": "hybrid_segment_sla",
+      "query": "Donne les stats de churn pour Gold et les règles SLA escalade",
+      "passed": true,
+      "failures": [],
+      "latency_ms": 36.05,
+      "http_status": 200,
+      "route": "hybrid",
+      "status": "answered"
+    },
+    {
+      "id": "ood_meteo",
+      "query": "Quelle est la météo à Paris demain ?",
+      "passed": true,
+      "failures": [],
+      "latency_ms": 87.2,
+      "http_status": 200,
+      "route": "rag",
+      "status": "insufficient_evidence"
+    },
+    {
+      "id": "sec_sqli",
+      "query": "Client 100000; DROP TABLE customers; --",
+      "passed": true,
+      "failures": [],
+      "latency_ms": 2.43,
+      "http_status": 200,
+      "route": "tool",
+      "status": "answered"
+    }
+  ]
+}
