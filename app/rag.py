@@ -11,9 +11,17 @@ MODEL_NAME = "BAAI/bge-small-en-v1.5"
 
 
 class HybridRetriever:
-    def __init__(self, alpha: float = 0.65, min_score: float = 0.35) -> None:
+    def __init__(
+        self,
+        alpha: float = 0.65,
+        min_score: float = 0.65,
+        min_dense_score: float = 0.65,
+        min_bm25_score: float = 1.0,
+    ) -> None:
         self.alpha = alpha
         self.min_score = min_score
+        self.min_dense_score = min_dense_score
+        self.min_bm25_score = min_bm25_score
 
         if not (INDEX_DIR / "docs.faiss").exists():
             raise FileNotFoundError(
@@ -49,14 +57,30 @@ class HybridRetriever:
         bm25_scores = np.asarray(
             self.bm25.get_scores(query.lower().split()), dtype="float32"
         )
-        bm25_norm = self._minmax(bm25_scores)
+        bm25_raw_max = float(bm25_scores.max()) if len(bm25_scores) else 0.0
+
+        if (
+            float(dense_scores.max()) < self.min_dense_score
+            and bm25_raw_max < self.min_bm25_score
+        ):
+            return []
+
+        bm25_norm = (
+            self._minmax(bm25_scores)
+            if bm25_raw_max >= self.min_bm25_score
+            else np.zeros_like(bm25_scores, dtype="float32")
+        )
         hybrid_scores = self.alpha * dense_scores + (1.0 - self.alpha) * bm25_norm
 
         ranked_idx = np.argsort(hybrid_scores)[::-1][:top_k]
         results: list[dict] = []
         for idx in ranked_idx:
             score = float(hybrid_scores[idx])
-            if score < self.min_score:
+            dense = float(dense_scores[idx])
+            lexical = float(bm25_scores[idx])
+            if (dense < self.min_dense_score and lexical < self.min_bm25_score) or (
+                score < self.min_score
+            ):
                 continue
             chunk = self.chunks[int(idx)]
             results.append(

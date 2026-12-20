@@ -1,66 +1,47 @@
 import re
 from typing import Literal
 
-KNOWN_CITIES = [
-    "mumbai",
-    "delhi",
-    "bangalore",
-    "hyderabad",
-    "chennai",
-    "kolkata",
-    "pune",
-]
+CITIES = ("mumbai", "delhi", "bangalore", "chennai", "hyderabad", "pune", "kolkata")
+SUBSCRIPTIONS = ("basic", "silver", "gold", "platinum")
 
-SUBSCRIPTIONS = ["basic", "silver", "gold", "platinum"]
-
-POLICY_KEYWORDS = [
+POLICY_KEYWORDS = (
     "politique",
-    "policy",
     "remboursement",
-    "refund",
     "rétention",
     "retention",
     "sla",
+    "escalade",
+    "litige",
+    "geste commercial",
     "délai",
     "delai",
-    "escalade",
-    "priorité",
-    "priorite",
-    "remise",
-    "bon d'achat",
-    "avoir",
-    "éligible",
-    "eligible",
-    "litige",
-    "règle",
-    "regle",
-]
+    "validation humaine",
+)
 
-DATA_KEYWORDS = [
-    "client",
-    "customer",
-    "stat",
-    "taux",
+DATA_KEYWORDS = (
+    "fiche",
     "churn",
+    "taux",
+    "statistiques",
+    "stats",
     "moyenne",
-    "combien",
-    "nombre",
-    "ticket",
-    "commande",
     "panier",
-    "segment",
-]
+    "commandes",
+    "tickets",
+)
 
 
 def extract_customer_id(query: str) -> int | None:
-    match = re.search(r"\b(\d{5,7})\b", query)
+    match = re.search(r"\b(?:client|id)\s*[:#-]?\s*(\d{5,9})\b", query.lower())
+    if not match:
+        match = re.search(r"\b(\d{6})\b", query)
     return int(match.group(1)) if match else None
 
 
 def extract_city(query: str) -> str | None:
     q_low = query.lower()
-    for city in KNOWN_CITIES:
-        if city in q_low:
+    for city in CITIES:
+        if re.search(rf"\b{re.escape(city)}\b", q_low):
             return city.capitalize()
     return None
 
@@ -68,7 +49,7 @@ def extract_city(query: str) -> str | None:
 def extract_subscription(query: str) -> str | None:
     q_low = query.lower()
     for sub in SUBSCRIPTIONS:
-        if sub in q_low:
+        if re.search(rf"\b{re.escape(sub)}\b", q_low):
             return sub.capitalize()
     return None
 
@@ -83,7 +64,6 @@ def route_query(query: str) -> tuple[Literal["rag", "tool", "hybrid"], dict]:
     wants_data = (
         customer_id is not None
         or city is not None
-        or subscription is not None
         or any(kw in q_low for kw in DATA_KEYWORDS)
     )
 
@@ -91,6 +71,8 @@ def route_query(query: str) -> tuple[Literal["rag", "tool", "hybrid"], dict]:
         "customer_id": customer_id,
         "city": city,
         "subscription_type": subscription,
+        "wants_data": wants_data,
+        "wants_policy": wants_policy,
     }
 
     if wants_policy and wants_data:

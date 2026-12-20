@@ -1,85 +1,68 @@
-import os
-import httpx
-from dotenv import load_dotenv
-
-load_dotenv()
-
-SYSTEM_PROMPT = (
-    "Tu es un assistant support e-commerce strictement ancré dans les preuves fournies. "
-    "Réponds en français, de manière concise et factuelle, uniquement à partir du CONTEXTE RAG "
-    "et des RÉSULTATS D'OUTILS. N'invente jamais de chiffre, de délai ou de règle. "
-    "Si l'information manque, réponds exactement : « Informations insuffisantes dans les sources disponibles. »"
-)
+import re
+from typing import Any
 
 
-def _fallback_grounded_answer(
-    rag_chunks: list[dict], tool_records: list[dict]
-) -> str:
+def clean_utf8_text(text: str) -> str:
+    # Corrige d'éventuelles séquences \uXXXX littérales ou artefacts connus
+    fixed = text.replace("rù00e9", "é")
+    if re.search(r"\\u[0-9a-fA-F]{4}", fixed):
+        try:
+            fixed = fixed.encode("utf-8").decode("unicode_escape")
+        except UnicodeDecodeError:
+            pass
+    return fixed
+
+
+def build_grounded_answer(
+    query: str,
+    route: str,
+    tool_calls: list[dict[str, Any]],
+    citations: list[dict[str, Any]],
+) -> tuple[str, str]:
+    tool_lines: list[str] = []
+    has_not_found_customer = False
+
+    for call in tool_calls:
+        name = call.get("tool_name")
+        status = call.get("status")
+        res = call.get("result")
+        if name == "get_customer_by_id" and status == "not_found":
+            has_not_found_customer = True
+            cid = call.get("arguments", {}).get("customer_id")
+            tool_lines.append(f"- get_customer_by_id({cid}) : introuvable en base")
+        elif status == "ok":
+            tool_lines.append(f"- {name} : {res}")
+
+    doc_lines: list[str] = []
+    for cit in citations:
+        excerpt = clean_utf8_text(str(cit.get("text", cit.get("excerpt", "")))).strip()
+        source = cit.get("source", "source")
+        score = cit.get("score", 0.0)
+        doc_lines.append(f"- [{source} | score={score}] {excerpt}")
+
+    if route == "tool":
+        if has_not_found_customer:
+            return "insufficient_evidence", "\n".join(tool_lines)
+        if not tool_lines:
+            return "insufficient_evidence", "Informations insuffisantes dans les sources disponibles."
+        answer = "Données structurées récupérées :\n" + "\n".join(tool_lines)
+        return "answered", answer
+
+    if route == "rag":
+        if not doc_lines:
+            return "insufficient_evidence", "Informations insuffisantes dans les sources disponibles."
+        answer = "Éléments documentaires pertinents :\n" + "\n".join(doc_lines)
+        return "answered", answer
+
+    # route == "hybrid"
+    if has_not_found_customer and not doc_lines:
+        return "insufficient_evidence", "\n".join(tool_lines)
+    if not tool_lines and not doc_lines:
+        return "insufficient_evidence", "Informations insuffisantes dans les sources disponibles."
+
     parts: list[str] = []
-
-    if tool_records:
-        parts.append("Données structurées récupérées :")
-        for rec in tool_records:
-            if rec["status"] == "ok" and rec.get("result"):
-                parts.append(f"- {rec['tool_name']} : {rec['result']}")
-            elif rec["status"] == "not_found":
-                parts.append(f"- {rec['tool_name']} : aucun enregistrement trouvé.")
-            else:
-                parts.append(f"- {rec['tool_name']} : erreur d'exécution.")
-
-    if rag_chunks:
-        parts.append("Éléments documentaires pertinents :")
-        for chunk in rag_chunks:
-            excerpt = chunk["text"].replace("\n", " ").strip()
-            parts.append(f"- [{chunk['source']} | score={chunk['score']}] {excerpt}")
-
-    if not parts:
-        return "Informations insuffisantes dans les sources disponibles."
-
-    return "\n".join(parts)
-
-
-def generate_answer(
-    query: str, rag_chunks: list[dict], tool_records: list[dict]
-) -> str:
-    api_key = os.getenv("LLM_API_KEY", "").strip()
-    base_url = os.getenv("LLM_BASE_URL", "https://api.openai.com/v1").rstrip("/")
-    model = os.getenv("LLM_MODEL", "gpt-4o-mini").strip()
-
-    if not api_key:
-        return _fallback_grounded_answer(rag_chunks, tool_records)
-
-    context_blocks: list[str] = []
-    if tool_records:
-        context_blocks.append(f"RÉSULTATS D'OUTILS :\n{tool_records}")
-    if rag_chunks:
-        docs_text = "\n\n".join(
-            f"[{c['source']} | {c['chunk_id']} | score={c['score']}]\n{c['text']}"
-            for c in rag_chunks
-        )
-        context_blocks.append(f"CONTEXTE RAG :\n{docs_text}")
-
-    user_content = (
-        f"Question : {query}\n\n"
-        + "\n\n".join(context_blocks)
-        + "\n\nRéponds uniquement à partir des éléments ci-dessus."
-    )
-
-    try:
-        with httpx.Client(timeout=20.0) as client:
-            resp = client.post(
-                f"{base_url}/chat/completions",
-                headers={"Authorization": f"Bearer {api_key}"},
-                json={
-                    "model": model,
-                    "temperature": 0.0,
-                    "messages": [
-                        {"role": "system", "content": SYSTEM_PROMPT},
-                        {"role": "user", "content": user_content},
-                    ],
-                },
-            )
-            resp.raise_for_status()
-            return resp.json()["choices"][0]["message"]["content"].strip()
-    except Exception:
-        return _fallback_grounded_answer(rag_chunks, tool_records)
+    if tool_lines:
+        parts.append("Données structurées récupérées :\n" + "\n".join(tool_lines))
+    if doc_lines:
+        parts.append("Éléments documentaires pertinents :\n" + "\n".join(doc_lines))
+    return "answered", "\n".join(parts)
